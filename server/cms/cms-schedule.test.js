@@ -143,3 +143,33 @@ test('comparing versions: readable lines and a line diff', () => {
     { type: 'same', text: 'a' }, { type: 'removed', text: 'b' }, { type: 'added', text: 'x' }, { type: 'same', text: 'c' },
   ]);
 });
+
+test('content calendar: planned drafts, scheduled and published articles by India-time day', async () => {
+  // dates relative to today (India time), so the test keeps working
+  const istDay = (days) => new Date(Date.now() + days * 86_400_000 + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  const [d10, d11, d12, from, to] = [istDay(10), istDay(11), istDay(12), istDay(1), istDay(40)];
+  const planned = await call('cm', 'POST', '/api/admin/cms/posts', { title: 'Diwali sweets, lighter', plannedFor: d10 });
+  assert.equal(planned.status, 200);
+  assert.equal(planned.body.post.plannedFor, d10);
+  const sched = await draft('Late-night article', 'late-night-article');
+  // 11:45 pm India time is 18:15 UTC: it must sit on the India-time day, not the UTC one
+  const r = await call('cm', 'POST', `/api/admin/cms/posts/${sched.id}/schedule`, { publishAt: `${d12}T23:45:00+05:30` });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  const cal = await call('cm', 'GET', `/api/admin/cms/calendar?from=${from}&to=${to}`);
+  assert.equal(cal.status, 200);
+  const byTitle = Object.fromEntries(cal.body.items.map((i) => [i.title, i]));
+  assert.deepEqual([byTitle['Diwali sweets, lighter'].kind, byTitle['Diwali sweets, lighter'].date, byTitle['Diwali sweets, lighter'].time], ['planned', d10, null]);
+  assert.deepEqual([byTitle['Late-night article'].kind, byTitle['Late-night article'].date, byTitle['Late-night article'].time], ['scheduled', d12, '23:45']);
+  assert.equal((await call('cm', 'GET', `/api/admin/cms/calendar?from=${from}&to=${istDay(200)}`)).status, 400, 'at most two months at a time');
+
+  // moving a planned draft does not count as an edit (an open editor keeps saving)
+  const before = (await db.query('SELECT updated_at FROM cms_posts WHERE id = $1', [planned.body.post.id])).rows[0].updated_at;
+  assert.equal((await call('cm', 'POST', `/api/admin/cms/posts/${planned.body.post.id}/plan`, { plannedFor: d11 })).body.plannedFor, d11);
+  const after = (await db.query('SELECT updated_at FROM cms_posts WHERE id = $1', [planned.body.post.id])).rows[0].updated_at;
+  assert.equal(new Date(after).getTime(), new Date(before).getTime());
+  assert.equal((await call('sup', 'POST', `/api/admin/cms/posts/${planned.body.post.id}/plan`, { plannedFor: d12 })).status, 403);
+  const saved = await call('cm', 'PATCH', `/api/admin/cms/posts/${planned.body.post.id}`, { baseUpdatedAt: planned.body.post.updatedAt, plannedFor: null });
+  assert.equal(saved.status, 200, 'the editor can still save after a calendar move');
+  assert.equal(saved.body.post.plannedFor, null);
+});

@@ -20,6 +20,8 @@ import reviewRoutes from './reviews.js';
 import contentRoutes from './content.js';
 import siteDocRoutes from './site-docs.js';
 import blogPublicRoutes from '../cms/public.js';
+import { mediaFileRoutes } from '../cms/media-routes.js';
+import { createCmsMedia } from '../cms/media.js';
 import { publishDuePosts } from '../cms/scheduler.js';
 import opsWebhooks, { createOps } from './ops.js';
 import seoRoutes from './seo.js';
@@ -112,6 +114,7 @@ export async function buildShopApp({ env = process.env, db, fastifyOptions = {},
   await app.register(contentRoutes, { db });
   await app.register(siteDocRoutes, { db });
   await app.register(blogPublicRoutes, { db, log });
+  await app.register(mediaFileRoutes, { media: createCmsMedia(env, { log }) });
   await app.register(opsWebhooks, { ops, env, log });
   await app.register(seoRoutes, { db, env });
   await app.register(catalogPublic, { db });

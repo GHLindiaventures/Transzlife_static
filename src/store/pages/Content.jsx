@@ -4,6 +4,7 @@ import { ArrowRight, Sprout, Microscope, Factory, PackageCheck, FlaskConical, Sh
 import { SITE } from '../data/site';
 import { BLOGS_URL, blogUrl, loadBlogList, readTime, useBlogList, usePost, usePreview } from '../lib/blog';
 import { usePageMeta } from '../../lib/pageMeta';
+import { mediaSources } from '../../../server/cms/media-url.js';
 import { getConcern } from '../data/concerns';
 import { PRODUCTS } from '../data/products';
 import { useCatalog } from '../lib/catalog';
@@ -142,6 +143,13 @@ const dateIST = (iso) => (iso ? new Date(iso).toLocaleDateString('en-IN', { day:
 const sameDay = (a, b) => dateIST(a) === dateIST(b);
 const metaLine = (a) => [a.category?.name, readTime(a.readingMinutes)].filter(Boolean).join(' · ');
 
+/** A blog photo: media-library photos come as AVIF / WebP at the size the screen needs; others as they are. Lazy unless eager. */
+function BlogImg({ src, alt = '', sizes, eager = false, ...rest }) {
+  const ms = mediaSources(src, sizes ? { sizes } : undefined);
+  const img = <img src={src} alt={alt} loading={eager ? 'eager' : 'lazy'} decoding="async" {...(ms ? { srcSet: ms.webp, sizes: ms.sizes } : {})} {...rest} />;
+  return ms ? <picture className="blog-picture"><source type="image/avif" srcSet={ms.avif} sizes={ms.sizes} />{img}</picture> : img;
+}
+
 function BlogLoading() {
   return <div className="page-loading" aria-busy="true" aria-label="Loading" />;
 }
@@ -189,7 +197,7 @@ export function Journal() {
         )}
         {!first ? <p className="note">No articles here yet. Please check back soon.</p> : (
           <Link to={blogUrl(first.slug)} className="feature-article">
-            <span className="feature-article__img">{first.image && <img src={first.image} alt="" />}</span>
+            <span className="feature-article__img">{first.image && <BlogImg src={first.image} sizes="(max-width: 760px) 100vw, 60vw" eager />}</span>
             <span className="feature-article__body">
               <span className="acard__meta">{metaLine(first)}</span>
               <h2>{first.title}</h2>
@@ -201,7 +209,7 @@ export function Journal() {
         <div className="grid-3">
           {rest.map((a) => (
             <Link key={a.slug} to={blogUrl(a.slug)} className="acard">
-              <span className="acard__img">{a.image && <img src={a.image} alt="" loading="lazy" decoding="async" />}</span>
+              <span className="acard__img">{a.image && <BlogImg src={a.image} sizes="(max-width: 760px) 100vw, 33vw" />}</span>
               <span className="acard__meta">{metaLine(a)}</span>
               <h3>{a.title}</h3>
               <p>{a.excerpt}</p>
@@ -276,7 +284,7 @@ function ArticleView({ data, error, loading, preview = false }) {
           {a.excerpt && <p className="lead">{a.excerpt}</p>}
           {a.author && <p className="article__byline">By <strong>{a.author.name}</strong>{a.author.title && <>, {a.author.title}</>}</p>}
         </header>
-        {a.image && <div className="container article__img"><img src={a.image} alt={a.imageAlt || ''} fetchpriority="high" /></div>}
+        {a.image && <div className="container article__img"><BlogImg src={a.image} alt={a.imageAlt || ''} sizes="(max-width: 1200px) 100vw, 1200px" eager fetchpriority="high" /></div>}
         <div className="container article__layout">
           <div className="article__body">
             {/* server-rendered from an allow-list of elements (server/cms/render.js); clicks only route internal links */}
@@ -300,7 +308,7 @@ function ArticleView({ data, error, loading, preview = false }) {
             <div className="grid-3">
               {data.related.map((m) => (
                 <Link key={m.slug} to={blogUrl(m.slug)} className="acard">
-                  <span className="acard__img">{m.image && <img src={m.image} alt="" loading="lazy" decoding="async" />}</span>
+                  <span className="acard__img">{m.image && <BlogImg src={m.image} sizes="(max-width: 760px) 100vw, 33vw" />}</span>
                   <span className="acard__meta">{m.category?.name}</span>
                   <h3>{m.title}</h3>
                 </Link>

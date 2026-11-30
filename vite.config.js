@@ -34,9 +34,11 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined;
+            // the article editor first: "@tiptap/react" would otherwise match the React rule below, putting the editor
+            // into the chunk every visitor loads (the public site must never download it)
+            if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-vendor';
             if (id.includes('react-dom') || id.includes('react-router') || id.includes(`${path.sep}react${path.sep}`) || id.includes('/react/')) return 'react-vendor';
             if (id.includes('lucide-react')) return 'icons-vendor';
-            if (id.includes('@tiptap') || id.includes('prosemirror')) return 'editor-vendor';
             return undefined;
           },
         },
@@ -59,6 +61,8 @@ export default defineConfig(({ mode }) => {
             res.end(JSON.stringify({ error: 'The shop API is not running. `npm run dev` starts it with the site; check the [api] lines in that terminal for the error.', code: 'api_down' }));
           }),
         },
+        // media-library photos stored on this computer (server/cms/media.js, local mode)
+        '/media': { target: env.SHOP_API_URL || 'http://127.0.0.1:3000' },
       },
     },
   };

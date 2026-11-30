@@ -4,7 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import {
   Home, Package, Boxes, Users, CreditCard, UserCog, History, Settings, LogOut, Menu, X, ShieldCheck,
-  Search, Bell, Moon, Sun, MoreHorizontal, Activity as ActivityIcon, ArrowRight, User, CheckCircle2, Undo2, BarChart3, Sprout, Star, BadgePercent, Megaphone, TicketPercent, ShieldCheck as Shield, Mail, FileText, Newspaper,
+  Search, Bell, Moon, Sun, MoreHorizontal, Activity as ActivityIcon, ArrowRight, User, CheckCircle2, Undo2, BarChart3, Sprout, Star, BadgePercent, Megaphone, TicketPercent, ShieldCheck as Shield, Mail, FileText, Newspaper, CalendarDays, Images,
 } from 'lucide-react';
 import { api } from '../store/lib/api';
 import { subscribeAdminEvents } from '../store/lib/realtime';
@@ -26,6 +26,8 @@ import SiteText from './pages/SiteText';
 import BlogPosts from './pages/BlogPosts';
 import BlogTaxonomy from './pages/BlogTaxonomy';
 import BlogRedirects from './pages/BlogRedirects';
+import BlogCalendar from './pages/BlogCalendar';
+import BlogMedia from './pages/BlogMedia';
 
 // the article editor (TipTap) is its own chunk: only loaded when an article is opened
 const PostEditor = lazy(() => import('./pages/PostEditor'));
@@ -90,6 +92,8 @@ export default function AdminApp() {
                     <Route path="blog" element={only('content.view', <BlogPosts />)} />
                     <Route path="blog/categories" element={only('content.view', <BlogTaxonomy />)} />
                     <Route path="blog/redirects" element={only('content.view', <BlogRedirects />)} />
+                    <Route path="calendar" element={only('content.view', <BlogCalendar />)} />
+                    <Route path="media" element={only('content.view', <BlogMedia />)} />
                     <Route path="blog/:id" element={only('content.view', <Suspense fallback={<p className="adm-muted">Loading the editor…</p>}><PostEditor /></Suspense>)} />
                     <Route path="content" element={only(['view', 'content.site'], <WebsiteContent />)} />
                     <Route path="site-text" element={only(['view', 'content.site'], <SiteText />)} />
@@ -177,6 +181,8 @@ function Shell({ children }) {
     ['Catalog', shop && [['/admin/products', 'Products & stock', Boxes], ['/admin/pricing', 'Pricing & offers', BadgePercent], ['/admin/reviews', 'Reviews', Star, { count: live.reviews, title: `${live.reviews} waiting for a check` }], ['/admin/ingredients', 'Ingredients', Sprout], ['/admin/compliance', 'Licences & certificates', Shield]]],
     ['Content', [
       can(staff, 'content.view') && ['/admin/blog', 'Blog posts', Newspaper],
+      can(staff, 'content.view') && ['/admin/calendar', 'Content calendar', CalendarDays],
+      can(staff, 'content.view') && ['/admin/media', 'Media library', Images],
       (shop || can(staff, 'content.site')) && ['/admin/content', 'Website content', Megaphone],
       (shop || can(staff, 'content.site')) && ['/admin/site-text', 'Site text', FileText],
     ]],
@@ -296,6 +302,8 @@ function CommandPalette({ onClose }) {
       ['Products & stock', '/admin/products', Boxes], ['Customers', '/admin/customers', Users], ['Enquiries & newsletter', '/admin/enquiries', Mail], ['Returns', '/admin/returns', Undo2], ['Analytics', '/admin/analytics', BarChart3], ['Ingredients', '/admin/ingredients', Sprout], ['Licences & certificates', '/admin/compliance', Shield], ['Payments', '/admin/payments', CreditCard],
     ] : []),
     can(staff, 'content.view') && ['Blog posts', '/admin/blog', Newspaper],
+    can(staff, 'content.view') && ['Content calendar', '/admin/calendar', CalendarDays],
+    can(staff, 'content.view') && ['Media library', '/admin/media', Images],
     (shop || can(staff, 'content.site')) && ['Website content', '/admin/content', Megaphone],
     (shop || can(staff, 'content.site')) && ['Site text', '/admin/site-text', FileText],
     can(staff, 'staff') && ['Staff', '/admin/staff', UserCog],

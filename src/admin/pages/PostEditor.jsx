@@ -9,7 +9,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { EditorContent, useEditor } from '@tiptap/react';
 import {
   ArrowLeft, Check, Copy, Eye, Archive, ArchiveRestore, Trash2, Globe, EyeOff, AlertTriangle, CloudOff, Loader2, ExternalLink, X, MoreHorizontal, Monitor, Smartphone,
-  CalendarClock, History as HistoryIcon,
+  CalendarClock, History as HistoryIcon, Image as ImageIcon,
 } from 'lucide-react';
 import { api } from '../../store/lib/api';
 import { ErrorBox, Notice, can, dt, useAdmin } from '../ui';
@@ -18,6 +18,7 @@ import Toolbar, { Modal } from '../cms/Toolbar';
 import SeoPanel, { ScoreBadge, useSeoAnalysis } from '../cms/SeoPanel';
 import ScheduleDialog, { fmtIST } from '../cms/Schedule';
 import HistoryDialog from '../cms/History';
+import { LibraryDialog } from '../cms/MediaBrowser';
 import { POST_STATUS } from './BlogPosts';
 import '../cms/editor.css';
 
@@ -25,7 +26,7 @@ const AUTOSAVE_MS = 2000;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const slugify = (s) => String(s || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 100).replace(/-+$/g, '');
-const FIELDS = ['title', 'slug', 'excerpt', 'featuredImage', 'featuredImageAlt', 'categoryId', 'authorId', 'concern', 'disclaimer', 'featured', 'tags', 'seo'];
+const FIELDS = ['title', 'slug', 'excerpt', 'featuredImage', 'featuredImageAlt', 'categoryId', 'authorId', 'concern', 'disclaimer', 'featured', 'tags', 'seo', 'plannedFor'];
 const fromPost = (p) => Object.fromEntries(FIELDS.map((k) => [k, k === 'seo' ? structuredClone(p.seo) : p[k] ?? (k === 'tags' ? [] : k === 'featured' ? false : '')]));
 const STATIC_LINKS = ['/', '/shop', '/blogs', '/concerns', '/ingredients', '/about', '/faq', '/contact', '/policies/shipping', '/policies/privacy', '/policies/terms'];
 
@@ -107,7 +108,7 @@ function EditorScreen({ initial, choices, seoContext, onReload }) {
       title: f.title, excerpt: f.excerpt, content: editor.getJSON(),
       featuredImage: f.featuredImage.trim() || null, featuredImageAlt: f.featuredImageAlt,
       categoryId: f.categoryId || null, authorId: f.authorId || null, concern: f.concern || null,
-      disclaimer: f.disclaimer.trim() || null, featured: !!f.featured, tags: f.tags, seo: f.seo,
+      disclaimer: f.disclaimer.trim() || null, featured: !!f.featured, tags: f.tags, seo: f.seo, plannedFor: f.plannedFor || null,
       ...(SLUG_RE.test(f.slug) ? { slug: f.slug } : {}),
     };
     if (keepalive) {
@@ -312,6 +313,11 @@ function EditorScreen({ initial, choices, seoContext, onReload }) {
               </div>
             )}
             <label className="adm-check"><input type="checkbox" checked={!!form.featured} disabled={!mayEdit} onChange={(e) => set('featured')(e.target.checked)} /> Feature at the top of the Blogs page</label>
+            {(post.status === 'draft' || post.status === 'archived') && (
+              <label>Planned for <small className="adm-muted">(target date: shows on the content calendar)</small>
+                <input type="date" value={form.plannedFor || ''} readOnly={!mayEdit} onChange={(e) => set('plannedFor')(e.target.value)} />
+              </label>
+            )}
           </section>
 
           <section className="adm-card adm-form">
@@ -331,6 +337,7 @@ function EditorScreen({ initial, choices, seoContext, onReload }) {
           <section className="adm-card adm-form">
             <h2 className="adm-h3">Cover photo</h2>
             {form.featuredImage && /^(\/(?!\/)|https:\/\/)/.test(form.featuredImage.trim()) && <img className="cms-cover" src={form.featuredImage.trim()} alt="" />}
+            {mayEdit && <button type="button" className="adm-btn is-ghost is-sm" onClick={() => setDialog('cover')}><ImageIcon size={15} /> {form.featuredImage ? 'Change' : 'Choose'} from the media library</button>}
             <label>Image address<input value={form.featuredImage} maxLength={2000} readOnly={!mayEdit} placeholder="https://… or /assets/…" onChange={(e) => set('featuredImage')(e.target.value)} /></label>
             <label className={form.featuredImage && !form.featuredImageAlt ? 'is-missing' : ''}>Alt text<input value={form.featuredImageAlt} maxLength={300} readOnly={!mayEdit} placeholder="What the photo shows" onChange={(e) => set('featuredImageAlt')(e.target.value)} /></label>
           </section>
@@ -372,6 +379,14 @@ function EditorScreen({ initial, choices, seoContext, onReload }) {
 
       {dialog === 'preview' && <PreviewDialog post={post} onClose={() => setDialog(null)} />}
       {dialog === 'schedule' && <ScheduleDialog post={post} beforeSchedule={beforeSchedule} onDone={scheduled} onClose={() => setDialog(null)} />}
+      {dialog === 'cover' && (
+        <LibraryDialog title="Choose the cover photo" pickLabel="Use as the cover" onClose={() => setDialog(null)}
+          onPick={(m) => {
+            setForm((f) => ({ ...f, featuredImage: m.url, featuredImageAlt: f.featuredImageAlt && f.featuredImage === m.url ? f.featuredImageAlt : (m.alt || f.featuredImageAlt) }));
+            markDirty();
+            setDialog(null);
+          }} />
+      )}
       {dialog === 'history' && (
         <HistoryDialog postId={post.id} current={currentSnapshot} choices={choices} canRestore={mayEdit}
           onRestore={restoreVersion} onClose={() => setDialog(null)} />
