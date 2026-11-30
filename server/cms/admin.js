@@ -29,6 +29,9 @@ const like = (s) => `%${String(s).replace(/[%_\\]/g, (c) => '\\' + c)}%`;
 const fail = (message, status = 400, code) => Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
 const uuid = z.string().uuid();
 const opt = (s) => s.nullable().optional();
+const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick a date.');
+/** A calendar date as 'YYYY-MM-DD' (pg gives a string, the local PGlite database a Date at midnight UTC). */
+const dayStr = (v) => (!v ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10));
 
 const seoSchema = z.object({
   title: z.string().trim().max(120).optional(),
@@ -57,6 +60,7 @@ const saveSchema = z.object({
   featured: z.boolean().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   seo: seoSchema.optional(),
+  plannedFor: opt(DAY),
 }).strict();
 
 export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {} }) {
@@ -122,6 +126,7 @@ export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {
       categoryId: p.category_id, authorId: p.author_id, concern: p.concern, disclaimer: p.disclaimer || '', featured: p.featured,
       status: p.status, publishedAt: p.published_at, createdAt: p.created_at, updatedAt: p.updated_at, contentUpdatedAt: p.content_updated_at,
       readingMinutes: p.reading_minutes, words: r.words, tags, seo: seoOf(p.seo), url: postPath(p.slug),
+      plannedFor: dayStr(p.planned_for),
       live: p.status === 'published' || (p.status === 'scheduled' && p.published_at && new Date(p.published_at) <= new Date()),
     };
   }
@@ -188,12 +193,12 @@ export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {
 
   // ---------------------------------------------------------------- create / read / save
   app.post('/api/admin/cms/posts', G('content.edit'), async (req, reply) => {
-    const b = parse(z.object({ title: z.string().trim().max(200).optional() }), req.body, reply); if (!b) return;
+    const b = parse(z.object({ title: z.string().trim().max(200).optional(), plannedFor: opt(DAY) }), req.body, reply); if (!b) return;
     const p = await db.tx(async (t) => {
       const title = b.title || '';
       const slug = await uniqueSlug(t, title || `draft-${Date.now().toString(36)}`);
-      const row = (await t.query(`INSERT INTO cms_posts (slug, title, created_by, updated_by) VALUES ($1, $2, $3, $3) RETURNING *`,
-        [slug, title, req.staff.id])).rows[0];
+      const row = (await t.query(`INSERT INTO cms_posts (slug, title, planned_for, created_by, updated_by) VALUES ($1, $2, $3, $4, $4) RETURNING *`,
+        [slug, title, b.plannedFor ?? null, req.staff.id])).rows[0];
       await revision(t, req, row, 'create');
       await audit(t.query, req, 'cms.post_create', 'cms', row.id, null, { title, slug });
       return row;
@@ -233,6 +238,7 @@ export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {
       set('concern', b.concern);
       set('disclaimer', b.disclaimer === undefined ? undefined : (b.disclaimer || null));
       set('featured', b.featured);
+      set('planned_for', b.plannedFor);
       if (b.seo) next.seo = { ...seoOf(before.seo), ...b.seo };
       if (b.content) next.content = cleanDoc(b.content);
       if (b.slug !== undefined && b.slug !== before.slug) {
@@ -248,11 +254,11 @@ export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {
       const saved = (await t.query(`UPDATE cms_posts SET title = $2, slug = $3, excerpt = $4, content = $5::jsonb, content_html = $6, featured_image = $7,
           featured_image_alt = $8, category_id = $9, author_id = $10, concern = $11, disclaimer = $12, featured = $13, seo = $14::jsonb,
           reading_minutes = $15, updated_by = $16, updated_at = clock_timestamp(),
-          content_updated_at = CASE WHEN $17 THEN clock_timestamp() ELSE content_updated_at END
+          content_updated_at = CASE WHEN $17 THEN clock_timestamp() ELSE content_updated_at END, planned_for = $18
         WHERE id = $1 RETURNING *`,
       [id, next.title, next.slug, next.excerpt, JSON.stringify(next.content), r.html, next.featured_image, next.featured_image_alt,
         next.category_id, next.author_id, next.concern, next.disclaimer, next.featured, JSON.stringify(next.seo || {}),
-        readingMinutes(r.words), req.staff.id, textChanged])).rows[0];
+        readingMinutes(r.words), req.staff.id, textChanged, next.planned_for ?? null])).rows[0];
       if (b.tags) {
         await t.query('DELETE FROM cms_post_tags WHERE post_id = $1', [id]);
         for (const tagId of await tagIds(t, b.tags)) await t.query('INSERT INTO cms_post_tags (post_id, tag_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [id, tagId]);
@@ -342,6 +348,44 @@ export default async function cmsAdminRoutes(app, { db, G, parse, audit, env = {
       return saved;
     });
     return { post: editorOut(p, await tagsOf(db, id)) };
+  });
+
+  // ---------------------------------------------------------------- content calendar
+  // A draft's planned date (its deadline / target day). Not an edit of the article: an open editor tab keeps saving.
+  app.post('/api/admin/cms/posts/:id/plan', G('content.edit'), async (req, reply) => {
+    const id = parse(uuid, req.params.id, reply); if (!id) return;
+    const b = parse(z.object({ plannedFor: DAY.nullable() }), req.body, reply); if (!b) return;
+    const r = (await q(`UPDATE cms_posts SET planned_for = $2 WHERE id = $1 RETURNING id, title, status, planned_for`, [id, b.plannedFor])).rows[0];
+    if (!r) return reply.code(404).send({ error: 'Article not found.' });
+    await audit(q, req, 'cms.post_plan', 'cms', id, null, { plannedFor: b.plannedFor });
+    return { ok: true, plannedFor: dayStr(r.planned_for) };
+  });
+
+  // Everything on the calendar between two India-time dates: scheduled and published articles on their publish day
+  // (with the time), drafts and archived articles with a planned date on that date.
+  app.get('/api/admin/cms/calendar', G('content.view'), async (req, reply) => {
+    const f = parse(z.object({ from: DAY, to: DAY, category: z.string().regex(SLUG).max(80).optional() }), req.query, reply); if (!f) return;
+    const days = (Date.parse(f.to) - Date.parse(f.from)) / 86_400_000;
+    if (!(days >= 0 && days <= 62)) throw fail('Show at most two months at a time.');
+    const rows = (await q(`SELECT p.id, p.title, p.slug, p.status, p.featured,
+        to_char(p.published_at AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS pub_day, to_char(p.published_at AT TIME ZONE 'Asia/Kolkata', 'HH24:MI') AS pub_time,
+        p.published_at, p.planned_for::text AS planned, c.name AS category, c.slug AS category_slug
+      FROM cms_posts p LEFT JOIN cms_categories c ON c.id = p.category_id
+      WHERE (p.status IN ('scheduled', 'published') AND (p.published_at AT TIME ZONE 'Asia/Kolkata')::date BETWEEN $1::date AND $2::date)
+         OR (p.status IN ('draft', 'archived') AND p.planned_for BETWEEN $1::date AND $2::date)`, [f.from, f.to])).rows
+      .filter((r) => !f.category || r.category_slug === f.category);
+    const now = Date.now();
+    return {
+      items: rows.map((r) => {
+        const onCalendarByPublish = r.status === 'scheduled' || r.status === 'published';
+        return {
+          id: r.id, title: r.title || 'Untitled draft', slug: r.slug, status: r.status, featured: r.featured,
+          kind: r.status === 'scheduled' && new Date(r.published_at).getTime() <= now ? 'published' : onCalendarByPublish ? r.status : 'planned',
+          date: onCalendarByPublish ? r.pub_day : r.planned, time: onCalendarByPublish ? r.pub_time : null,
+          category: r.category ? { name: r.category, slug: r.category_slug } : null,
+        };
+      }).sort((a, b) => (a.date + (a.time || '99')).localeCompare(b.date + (b.time || '99'))),
+    };
   });
 
   // ---------------------------------------------------------------- version history

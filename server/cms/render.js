@@ -5,6 +5,8 @@
 // the editor can add scripts, event handlers, styles or iframes from other sites. The output uses the
 // site's existing article classes (article__callout, article__table, article__faq, article__figure, article__cta).
 
+import { mediaSources } from './media-url.js';
+
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -130,7 +132,13 @@ export function renderDoc(doc, { siteOrigin = '' } = {}) {
         if (!src) return '';
         const w = int(n.attrs?.width, 1, 10000), h = int(n.attrs?.height, 1, 10000);
         const caption = String(n.attrs?.caption ?? '').trim();
-        return `<figure class="article__figure"><img src="${esc(src)}" alt="${esc(n.attrs?.alt ?? '')}"${w && h ? ` width="${w}" height="${h}"` : ''} loading="lazy" decoding="async">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
+        const img = `<img src="${esc(src)}" alt="${esc(n.attrs?.alt ?? '')}"${w && h ? ` width="${w}" height="${h}"` : ''} loading="lazy" decoding="async">`;
+        // media-library photos: AVIF where the browser takes it, else WebP, at the size the screen needs
+        const ms = mediaSources(src);
+        const pic = ms
+          ? `<picture><source type="image/avif" srcset="${esc(ms.avif)}" sizes="${esc(ms.sizes)}"><source type="image/webp" srcset="${esc(ms.webp)}" sizes="${esc(ms.sizes)}">${img}</picture>`
+          : img;
+        return `<figure class="article__figure">${pic}${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`;
       }
       case 'video': {
         const v = VIDEO[n.attrs?.provider];

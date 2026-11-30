@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { parseVideoUrl } from './extensions';
 import { Modal } from './Modal';
+import { LibraryDialog } from './MediaBrowser';
 
 export { Modal };
 
@@ -48,25 +49,38 @@ function LinkDialog({ editor, onClose }) {
   );
 }
 
-function ImageDialog({ editor, onClose }) {
+/** A photo from the web: its address, alt text and caption. */
+function ImageByAddress({ onInsert }) {
   const [f, setF] = useState({ src: '', alt: '', caption: '' });
   const [error, setError] = useState('');
-  const save = () => {
+  const save = (e) => {
+    e.preventDefault();
     const src = f.src.trim();
     if (!isSafeImage(src)) { setError('Use an image address starting with https:// or a path on this site (like /assets/photos/…).'); return; }
-    editor.chain().focus().insertContent({ type: 'image', attrs: { src, alt: f.alt.trim(), caption: f.caption.trim() } }).run();
-    onClose();
+    onInsert({ src, alt: f.alt.trim(), caption: f.caption.trim() });
   };
   return (
-    <Modal title="Add a photo" onClose={onClose} onSubmit={save}>
+    <form className="adm-form adm-pad cms-byaddress" onSubmit={save}>
       <label>Image address<input autoFocus required value={f.src} onChange={(e) => { setF({ ...f, src: e.target.value }); setError(''); }} placeholder="https://… or /assets/photos/…" /></label>
-      <p className="adm-field-note">Uploading photos from your computer arrives with the media library. For now, paste the address of a photo that is already online.</p>
+      <p className="adm-field-note">Photos uploaded to the media library are faster: they are resized for phones and served as WebP or AVIF.</p>
       {isSafeImage(f.src.trim()) && <img className="cms-dialog-preview" src={f.src.trim()} alt="" />}
       <label>Alt text<input value={f.alt} maxLength={300} onChange={(e) => setF({ ...f, alt: e.target.value })} placeholder="What the photo shows, for screen readers and search" /></label>
       <label>Caption <small className="adm-muted">(optional)</small><input value={f.caption} maxLength={300} onChange={(e) => setF({ ...f, caption: e.target.value })} /></label>
       {error && <p className="adm-error" role="alert">{error}</p>}
       <div className="adm-actions"><button className="adm-btn">Add photo</button></div>
-    </Modal>
+    </form>
+  );
+}
+
+function ImageDialog({ editor, onClose }) {
+  const insert = (attrs) => {
+    editor.chain().focus().insertContent({ type: 'image', attrs }).run();
+    onClose();
+  };
+  return (
+    <LibraryDialog title="Add a photo" pickLabel="Add to the article" onClose={onClose}
+      onPick={(m) => insert({ src: m.url, alt: m.alt || '', caption: m.caption || '', width: m.width, height: m.height })}
+      extraTab={{ label: 'Web address', render: () => <ImageByAddress onInsert={insert} /> }} />
   );
 }
 
